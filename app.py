@@ -33,6 +33,27 @@ def run_prompt(prompt):
     response = llm.invoke(prompt)
     return response.content
 
+def normalize_analysis(data):
+    list_fields = ["parties_involved", "important_dates", "key_clauses", "obligations", "risk_analysis"]
+    text_fields = ["executive_summary", "payment_terms"]
+
+    for field in list_fields:
+        value = data.get(field, [])
+        if isinstance(value, str):
+            parts = [p.strip() for p in value.replace("\n", ";").split(";")]
+            value = [p for p in parts if p]
+        elif not isinstance(value, list):
+            value = [str(value)]
+        data[field] = [str(v) for v in value]
+
+    for field in text_fields:
+        value = data.get(field, "")
+        if isinstance(value, list):
+            value = " ".join(str(v) for v in value)
+        data[field] = str(value)
+
+    return data
+
 def analyze_contract(full_text):
     prompt = f"""
 You are a senior legal contract analyst. Analyze the contract text below and return ONLY valid JSON with this exact schema, no markdown, no extra text:
@@ -46,6 +67,12 @@ You are a senior legal contract analyst. Analyze the contract text below and ret
 "obligations": ["string"],
 "risk_analysis": ["string"]
 }}
+
+Every field shown as ["string"] MUST be a JSON array of separate strings, never a single string. Every field shown as "string" MUST be a single string.
+
+Contract text:
+{full_text[:12000]}
+"""
 
 Contract text:
 {full_text[:12000]}
@@ -68,7 +95,7 @@ Contract text:
             "obligations": [],
             "risk_analysis": []
         }
-    return data
+        return normalize_analysis(data)
 
 def generate_pdf_report(data, output_path):
     doc = SimpleDocTemplate(output_path, pagesize=A4)
