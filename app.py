@@ -19,7 +19,7 @@ st.set_page_config(page_title="AI Contract Analyzer", layout="wide")
 @st.cache_resource
 def get_llm():
     return ChatGroq(groq_api_key=GROQ_API_KEY, model_name="openai/gpt-oss-120b", temperature=0)
-    
+
 def extract_pdf_text(pdf_path):
     text = ""
     doc = fitz.open(pdf_path)
@@ -73,18 +73,12 @@ Every field shown as ["string"] MUST be a JSON array of separate strings, never 
 Contract text:
 {full_text[:12000]}
 """
-
-Contract text:
-{full_text[:12000]}
-"""
-    raw = run_prompt(prompt)
-    raw = raw.strip()
-    if raw.startswith("```"):
-        raw = raw.split("```")[1]
-        if raw.startswith("json"):
-            raw = raw[4:]
+    raw = run_prompt(prompt).strip()
+    start = raw.find("{")
+    end = raw.rfind("}")
+    candidate = raw[start:end + 1] if start != -1 and end != -1 else raw
     try:
-        data = json.loads(raw)
+        data = json.loads(candidate)
     except Exception:
         data = {
             "executive_summary": raw,
@@ -95,7 +89,15 @@ Contract text:
             "obligations": [],
             "risk_analysis": []
         }
-        return normalize_analysis(data)
+    return normalize_analysis(data)
+
+def clean(text):
+    if not isinstance(text, str):
+        return text
+    text = text.replace("₹", "Rs. ")
+    text = text.replace("–", "-").replace("—", "-")
+    text = text.encode("ascii", "ignore").decode()
+    return text
 
 def generate_pdf_report(data, output_path):
     doc = SimpleDocTemplate(output_path, pagesize=A4)
@@ -104,22 +106,14 @@ def generate_pdf_report(data, output_path):
     story.append(Paragraph("Contract Analysis Report", styles["Title"]))
     story.append(Spacer(1, 12))
 
-    def clean(text):
-        if not isinstance(text, str):
-            return text
-        text = text.replace("₹", "Rs. ")
-        text = text.replace("–", "-").replace("—", "-")
-        text = text.encode("ascii", "ignore").decode()
-        return text
-
     sections = [
-        ("Executive Summary", data.get("executive_summary", "")),
-        ("Parties Involved", ", ".join(data.get("parties_involved", []))),
-        ("Important Dates", ", ".join(data.get("important_dates", []))),
-        ("Payment Terms", data.get("payment_terms", "")),
-        ("Key Clauses", ", ".join(data.get("key_clauses", []))),
-        ("Obligations", ", ".join(data.get("obligations", []))),
-        ("Risk Analysis", ", ".join(data.get("risk_analysis", [])))
+        ("Executive Summary", clean(data.get("executive_summary", ""))),
+        ("Parties Involved", clean(", ".join(data.get("parties_involved", [])))),
+        ("Important Dates", clean(", ".join(data.get("important_dates", [])))),
+        ("Payment Terms", clean(data.get("payment_terms", ""))),
+        ("Key Clauses", clean(", ".join(data.get("key_clauses", [])))),
+        ("Obligations", clean(", ".join(data.get("obligations", [])))),
+        ("Risk Analysis", clean(", ".join(data.get("risk_analysis", []))))
     ]
 
     for title, content in sections:
@@ -220,7 +214,6 @@ with tab1:
             st.subheader("Risk Analysis")
             for r in data.get("risk_analysis", []):
                 st.write(f"- ⚠️ {r}")
-
 
 with tab2:
     if st.session_state.analysis_data is None:
